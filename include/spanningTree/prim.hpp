@@ -35,7 +35,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
 
 #include <visitors/prim_dijkstra_visitor.hpp>
 #include <boost/graph/prim_minimum_spanning_tree.hpp>
-
+#include <boost/graph/filtered_graph.hpp>
 #include "spanningTree/mst.hpp"
 #include "cpp_common/interruption.hpp"
 
@@ -78,6 +78,12 @@ class Pgr_prim : public Pgr_mst<G> {
 
 
  private:
+    struct NoLoops {
+        NoLoops() = default;
+        explicit NoLoops(const B_G *g) : m_g(g) {}
+        bool operator()(const E &e) const { return boost::source(e, *m_g) != boost::target(e, *m_g); }
+        const B_G *m_g = nullptr;
+    };
      // Member
      std::vector<V> predecessors;
      std::vector<double> distances;
@@ -107,14 +113,16 @@ class Pgr_prim : public Pgr_mst<G> {
          /* abort in case of an interruption occurs (e.g. the query is being cancelled) */
          CHECK_FOR_INTERRUPTS();
 
-         boost::prim_minimum_spanning_tree(
-                 graph.graph,
-                 &predecessors[0],
-                 boost::distance_map(&distances[0]).
-                 weight_map(get(&G::G_T_E::cost, graph.graph))
-                 .root_vertex(v_root)
-                 .visitor(prim_visitor(data)));
+        boost::filtered_graph<B_G, NoLoops> no_loops(graph.graph, NoLoops(&graph.graph));
 
+        boost::prim_minimum_spanning_tree(
+                no_loops,
+                &predecessors[0],
+                boost::distance_map(&distances[0]).
+                weight_map(get(&G::G_T_E::cost, graph.graph))
+                .vertex_index_map(get(boost::vertex_index, graph.graph))
+                .root_vertex(v_root)
+                .visitor(prim_visitor(data)));
          for (const auto v : data) {
              /*
               * its not a tree, its a forest
